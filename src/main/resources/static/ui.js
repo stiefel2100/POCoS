@@ -269,7 +269,7 @@ const LINE_HEIGHT = 20; // Muss zur CSS line-height passen
 /* Hilfsdaten */
 const knownProps = [
     // Geometrie
-    "x","y","breite","hoehe","farbe",
+    "x","y","breite","hoehe","versatz","farbe",
     "xM","yM","radius","ebene",
     "xA","yA","xE","yE","dicke", "z",
 
@@ -285,7 +285,7 @@ const classAttributes = {
     "Rechteck": ["x", "y", "breite", "hoehe", "farbe", "visible", "z", "ebene", "winkel", "pivotX", "pivotY"],
     "Kreis": ["x", "xM", "y", "yM", "radius", "farbe", "visible", "z", "ebene", "winkel", "pivotX", "pivotY"],
     "Ellipse": ["x", "y", "breite", "hoehe", "farbe", "visible", "z", "ebene", "winkel", "pivotX", "pivotY"],
-    "Dreieck": ["x", "y", "breite", "hoehe", "farbe", "visible", "z", "ebene", "winkel", "pivotX", "pivotY"],
+    "Dreieck": ["x", "y", "breite", "hoehe", "versatz", "farbe", "visible", "z", "ebene", "winkel", "pivotX", "pivotY"],
     "Linie": ["x", "y", "xA", "yA", "xE", "yE", "laenge", "winkel", "farbe", "dicke", "visible", "z", "ebene", "pivotX", "pivotY"],
     "Gruppe": ["vx", "vy_move", "gravity"]
 };
@@ -470,6 +470,8 @@ const tooltips = {
     hoehe: "Höhe des Objekts. Negative Höhen führen dazu, dass die Spitze nach unte zeigt.\n\nEinheit: Pixel\n\nBeispiel:\nhoehe = 60;",
 
     farbe: "Farbe des Objekts.\n\nMögliche Werte: \"rot\", \"blau\", …\n\nBeispiel:\nfarbe = \"rot\";",
+
+    versatz: "Seitlicher Versatz der Dreiecksspitze parallel zur Grundlinie.\n\nPositive Werte: nach rechts.\nNegative Werte: nach links.\n\nEinheit: Pixel\n\nBeispiel:\nversatz = 20;",
 
     xM: "Mittelpunkt auf der X-Achse (Abstand vom linken Rand).\n\nEinheit: Pixel\n\nBeispiel:\nxM = 200;",
 
@@ -909,6 +911,29 @@ function cleanupCollapsedBlocks() {
 function checkErrors(){
     lineErrors = {};
     const declared = collectDeclaredObjects();
+    const methodParameterCounts = {
+        drehen: [1], DrehpunktSetzen: [2], wandern: [2], WandernBeenden: [0],
+        rotieren: [1], RotationBeenden: [0], fallen: [0, 1], FallBeenden: [0],
+        huepfen: [1], huepfenBeenden: [0], nachVorne: [0], inDenVordergrund: [0],
+        nachHinten: [0], inDenHintergrund: [0], ausblenden: [0], einblenden: [0],
+        ebene: [1], einbinden: [1], entfernen: [1], verschieben: [2],
+        warte: [1], setzeZeichenflaeche: [1, 2]
+    };
+    function parameterCount(params) {
+        return params.trim() === "" ? 0 : params.split(",").length;
+    }
+    function checkParameterCount(methodName, params) {
+        const allowed = methodParameterCounts[methodName];
+        if (!allowed) return null;
+        const values = params.trim() === "" ? [] : params.split(",");
+        if (values.some(value => value.trim() === "")) {
+            return `Übergabeparameter fehlt in Methode '${methodName}'`;
+        }
+        const count = parameterCount(params);
+        if (allowed.includes(count)) return null;
+        const expected = allowed.length === 1 ? `${allowed[0]}` : `${allowed.slice(0, -1).join(" oder ")} oder ${allowed.at(-1)}`;
+        return `Methode '${methodName}' benötigt ${expected} Parameter`;
+    }
     // ❌ nicht global!
 // ✅ pro Zeile berechnen
 
@@ -930,6 +955,16 @@ function checkErrors(){
 
 
         if(line === "" || line.startsWith("//")) continue;
+        // Aufrufe in dieser Sprache stehen direkt an der öffnenden Klammer.
+        if (/\w\s+\(/.test(line)) {
+            lineErrors[i] = "Leerzeichen vor '(' entfernen";
+            continue;
+        }
+        // Ein Methodenaufruf ist eine Anweisung und kann nicht zugewiesen werden.
+        if (/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*){1,2}\([^)]*\)\s*=/.test(line)) {
+            lineErrors[i] = "Ein Methodenaufruf kann keinen Wert zugewiesen bekommen";
+            continue;
+        }
 // ❌ Objektname fehlt
         if (/^\s*=\s*new\s+/.test(line)) {
             lineErrors[i] = "Objektname fehlt (z.B. r1 = new Rechteck())";
@@ -994,6 +1029,12 @@ function checkErrors(){
                     lineErrors[i] = `Methode '${methodName}' existiert nicht`;
                 }
 
+                continue;
+            }
+
+            const countError = checkParameterCount(methodName, globalMatch[2]);
+            if (countError) {
+                lineErrors[i] = countError;
                 continue;
             }
 
@@ -1101,6 +1142,12 @@ function checkErrors(){
                 continue;
             }
 
+            const countError = checkParameterCount(methodName, groupObjMethodMatch[4]);
+            if (countError) {
+                lineErrors[i] = countError;
+                continue;
+            }
+
             continue;
         }
 
@@ -1130,6 +1177,12 @@ function checkErrors(){
             // Attribut gültig?
             if (!knownProps.includes(attrName)) {
                 lineErrors[i] = `Attribut '${attrName}' existiert nicht`;
+                continue;
+            }
+
+            const objType = getObjectType(objName, i);
+            if (objType && classAttributes[objType] && !classAttributes[objType].includes(attrName)) {
+                lineErrors[i] = `Attribut '${attrName}' existiert nicht für Klasse '${objType}'`;
                 continue;
             }
 
@@ -1180,17 +1233,10 @@ function checkErrors(){
                 continue;
             }
 
-            // ✅ ✅ PARAMETER-CHECK (NEU!)
-            if (methodName === "wandern") {
-
-                const paramCount = objMethodMatch[3]
-                    ? objMethodMatch[3].split(",").filter(x => x.trim() !== "").length
-                    : 0;
-
-                if (paramCount !== 2) {
-                    lineErrors[i] = "wandern benötigt 2 Parameter (dx, dy)";
-                    continue;
-                }
+            const countError = checkParameterCount(methodName, objMethodMatch[3]);
+            if (countError) {
+                lineErrors[i] = countError;
+                continue;
             }
 
             // ✅ alles ok
@@ -1979,13 +2025,16 @@ function initUMLTooltips() {
             return;
         }
 
-        const rect = targetBlock.getBoundingClientRect();
-        const y = clientY - rect.top;
-
-        const lineHeight = rect.height / lines.length;
-        const index = Math.floor(y / lineHeight);
-
-        const lineEl = lines[index];
+        // Zuerst das tatsächliche Event-Ziel verwenden. In der geschlossenen,
+        // scrollbar begrenzten Gruppenkarte ist eine Berechnung über die
+        // Gesamthöhe und die Anzahl aller Methoden ungenau.
+        const eventLine = target.closest(".uml-line");
+        const lineEl = eventLine && targetBlock.contains(eventLine)
+            ? eventLine
+            : Array.from(lines).find(line => {
+                const lineRect = line.getBoundingClientRect();
+                return clientY >= lineRect.top && clientY < lineRect.bottom;
+            });
         if (!lineEl) {
             tooltip.style.display = "none";
             return;
@@ -2168,7 +2217,7 @@ Zeichen-Editor für Punktnotation (6. Jahrgangsstufe BY)
                © Thomas Helfer, 2026
                
 Nur für Unterrichtszwecke. Weitergabe erlaubt.
-Version: 1.0
+Version: 1.1.1
 `;
 
 

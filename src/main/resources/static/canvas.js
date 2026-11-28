@@ -829,6 +829,7 @@ function saveOriginalObjectAttrs(obj) {
     
     const visibleProps = [
         "x", "y", "breite", "hoehe",
+        "versatz",
         "xM", "yM", "radius",
         "xA", "yA", "xE", "yE",
         "farbe", "winkel", "z"
@@ -854,6 +855,7 @@ function updateObjectCard(obj){
 
     const visibleProps = [
         "x", "y", "breite", "hoehe",
+        "versatz",
         "xM", "yM", "radius",
         "xA", "yA", "xE", "yE",
         "farbe","winkel",
@@ -902,7 +904,7 @@ function updateObjectCard(obj){
         if (typeof value === "number") {
             const intProps = [
                 "x","y","xM","yM","xA","yA","xE","yE",
-                "breite","hoehe","radius","dicke","z","winkel","eb"
+                "breite","hoehe","versatz","radius","dicke","z","winkel","eb"
             ];
             
             if (intProps.includes(key)){
@@ -2242,9 +2244,11 @@ function drawObjects() {
             ctx.translate(obj.x, obj.y);
             ctx.rotate((obj.winkel || 0) * Math.PI / 180);
 
+            const offset = Number(obj.versatz || 0);
+
             ctx.beginPath();
 
-            ctx.moveTo(0, -obj.hoehe / 2);
+            ctx.moveTo(offset, -obj.hoehe / 2);
             ctx.lineTo(-obj.breite / 2, obj.hoehe / 2);
             ctx.lineTo(obj.breite / 2, obj.hoehe / 2);
 

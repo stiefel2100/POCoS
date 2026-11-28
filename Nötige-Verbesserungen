@@ -1,0 +1,10 @@
+g.wandern (100,50); Leerzeichen vor Methodenklammern benötigen eine Fehlermeldung
+b = new Dreieck (); Leerzeichen vor Methodenklammern benötigen eine Fehlermeldung
+
+Mauspfeil innerhalb der Gruppe
+soll genau über Methode sein; geht nur nicht im zusammengeklappten Zustand
+
+Fehlermeldung, wenn in einer Methode die Anzahl der Übergabeparameter nicht stimmt.
+
+g.wandern() = 20; wird akzeptiert; eine Fehlermeldung ist nötig
+
