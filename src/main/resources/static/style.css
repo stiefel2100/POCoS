@@ -576,6 +576,9 @@ body {
     flex-shrink: 0;
     display: none; /* standardmäßig versteckt */
     margin-left: 28px; /* näher an den linken Button herangerückt */
+    pointer-events: auto !important;
+    position: relative;
+    z-index: 99999;
 }
 
 /* Responsive: auf schmalen Viewports den Abstand verkleinern */
@@ -817,7 +820,42 @@ body {
 }
 
 /* Geänderte Attributwerte in der Objektkarte */
+#object-card .uml-line.object-card-attribute {
+    cursor: pointer;
+}
+
 #object-card .uml-line.object-card-changed {
     font-weight: bold !important;
     color: blue !important;
+    cursor: pointer;
+}
+
+#object-card .uml-line.object-card-hover,
+#object-card .uml-line.object-card-attribute:hover {
+    background: rgba(255, 235, 100, 0.6);
+}
+
+#object-card .changeArrow {
+    float: right;
+    margin-left: 8px;
+    color: blue;
+    font-size: 12px;
+    font-weight: bold;
+    user-select: none;
+}
+
+.object-card-tooltip {
+    position: absolute;
+    display: none;
+    z-index: 3000;
+    max-width: 170px;
+    padding: 6px 10px;
+    border-radius: 4px;
+    background: rgba(200, 220, 255, 0.92);
+    color: #000;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
+    font: 12px Arial, sans-serif;
+    white-space: normal;
+    overflow-wrap: break-word;
+    pointer-events: none;
 }

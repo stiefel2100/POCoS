@@ -24,6 +24,8 @@ let dragObject = null;
 let dragMode = null;
 let groups = {};
 let selectedGroup = null;
+let rememberedSelectedObjectName = null;
+let objectCardObjectName = null;
 // "move" | "start" | "end"
 
 
@@ -426,7 +428,9 @@ window.addEventListener("DOMContentLoaded", function() {
             const card = document.getElementById("object-card");
             if (card) {
                 card.style.display = "none";
+                objectCardObjectName = null;
             }
+            hideChangeTooltip();
             });
     }
 
@@ -692,6 +696,7 @@ function onMouseMove(e){
         obj._lastMouseX = x;
         obj._lastMouseY = y;
 
+        updateObjectCard(obj);
         drawObjects();
         return;
     }
@@ -759,6 +764,8 @@ function onMouseUp(){
         if (card) {
             card.style.display = "none";
         }
+        hideChangeTooltip();
+        objectCardObjectName = null;
         originalObjectAttrs = null;
     }
     if(dragObject){
@@ -821,115 +828,288 @@ function getObjectAttrValue(obj, key) {
     return obj[key];
 }
 
+let changeTooltip = null;
+
+function ensureChangeTooltip() {
+    if (!changeTooltip) {
+        changeTooltip = document.createElement("div");
+        changeTooltip.className = "object-card-tooltip";
+        document.body.appendChild(changeTooltip);
+    }
+    return changeTooltip;
+}
+
+function showChangeTooltip(event, message) {
+    const tooltip = ensureChangeTooltip();
+    tooltip.textContent = message;
+    tooltip.style.display = "block";
+    const card = document.getElementById("object-card");
+    if (card) {
+        const rect = card.getBoundingClientRect();
+        tooltip.style.left = `${rect.left + window.scrollX}px`;
+        tooltip.style.top = `${rect.top + window.scrollY - tooltip.offsetHeight - 10}px`;
+    } else {
+        tooltip.style.left = `${event.pageX + 15}px`;
+        tooltip.style.top = `${event.pageY - 10}px`;
+    }
+}
+
+function hideChangeTooltip() {
+    if (changeTooltip) changeTooltip.style.display = "none";
+}
+
+function highlightObjectCardLine(element) {
+    element.classList.add("object-card-hover");
+}
+
+function unhighlightObjectCardLine(element) {
+    element.classList.remove("object-card-hover");
+}
+
+const OBJECT_CARD_ATTRIBUTE_ORDER = {
+    Rechteck: ["x", "y", "breite", "hoehe", "farbe", "winkel", "z"],
+    Dreieck: ["x", "y", "breite", "hoehe", "versatz", "farbe", "winkel", "z"],
+    Kreis: ["xM", "yM", "radius", "farbe", "winkel", "z"],
+    Ellipse: ["x", "y", "breite", "hoehe", "farbe", "winkel", "z"],
+    Linie: ["xA", "yA", "xE", "yE", "dicke", "farbe", "winkel", "z"]
+};
+
+function escapeObjectCardHtml(value) {
+    return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function getObjectCardEditorLines() {
+    if (typeof editorLines !== "undefined") return editorLines.map(line => line.text);
+    const editor = document.getElementById("codeEditor");
+    if (editor) return editor.value.split("\n");
+    return [];
+}
+
+function parseObjectCardLiteral(value) {
+    const text = value.trim().replace(/;\s*$/, "").trim();
+    if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(text)) return Number(text);
+    if ((text.startsWith("\"") && text.endsWith("\"")) ||
+        (text.startsWith("'") && text.endsWith("'"))) {
+        return text.slice(1, -1).replace(/\\([\\'\"])/g, "$1");
+    }
+    if (text === "true") return true;
+    if (text === "false") return false;
+    return undefined;
+}
+
+function getEditorObjectCardState(obj) {
+    const source = (window.editorObjectDefaults && window.editorObjectDefaults[obj.name]) ||
+        (window.editorObjectReferences && window.editorObjectReferences[obj.name]);
+    const state = { ...(source || obj) };
+    const escapedName = obj.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = new RegExp(`^(?:([A-Za-z_]\\w*)\\.)?${escapedName}\\.(\\w+)\\s*=\\s*(.*?)\\s*;?$`);
+    const values = [];
+    const lineEndpointValues = {};
+    for (const rawLine of getObjectCardEditorLines()) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("//")) continue;
+        const match = line.match(pattern);
+        if (!match) continue;
+        const value = parseObjectCardLiteral(match[3]);
+        if (value !== undefined) values.push({ group: match[1] || null, property: match[2], value });
+    }
+
+    const colorNames = {
+        rot: "red", gruen: "green", grün: "green", blau: "blue", gelb: "yellow",
+        schwarz: "black", weiss: "white", weiß: "white", grau: "gray", braun: "brown",
+        violett: "violet", lila: "purple", tuerkis: "turquoise", türkis: "turquoise",
+        hellblau: "#add8e6", hellrot: "#ff9999", hellgruen: "#90ee90", hellbraun: "#d2b48c"
+    };
+    for (const { group, property, value } of values) {
+        if (property === "ebene") state.z = value;
+        else if (obj.type === "Linie" && ["xA", "yA", "xE", "yE"].includes(property)) {
+            lineEndpointValues[property] = value;
+            state[property] = value;
+        }
+        else if (property === "xM" && obj.type === "Kreis") state.x = value;
+        else if (property === "yM" && obj.type === "Kreis") state.y = value;
+        else if (!group && property === "x" && ["Rechteck", "Ellipse", "Dreieck"].includes(obj.type)) {
+            state._topLeftX = value;
+            state.x = value + (state.breite || 0) / 2;
+        } else if (!group && property === "y" && ["Rechteck", "Ellipse", "Dreieck"].includes(obj.type)) {
+            state._topLeftY = value;
+            state.y = value + (state.hoehe || state.breite || 0) / 2;
+        } else if (property === "farbe" && typeof value === "string") state.farbe = colorNames[value.toLowerCase()] || value;
+        else state[property] = value;
+    }
+    if (obj.type === "Linie" && Object.keys(lineEndpointValues).length > 0) {
+        const endpoints = getLineEndpoints(state);
+        for (const key of ["xA", "yA", "xE", "yE"]) {
+            if (lineEndpointValues[key] !== undefined) endpoints[key] = lineEndpointValues[key];
+        }
+        const dx = endpoints.xE - endpoints.xA;
+        const dy = endpoints.yE - endpoints.yA;
+        state.laenge = Math.hypot(dx, dy);
+        state.winkel = Math.atan2(dy, dx) * 180 / Math.PI;
+        state.x = (endpoints.xA + endpoints.xE) / 2;
+        state.y = (endpoints.yA + endpoints.yE) / 2;
+    }
+    if (["Rechteck", "Ellipse", "Dreieck"].includes(obj.type) && state._topLeftX != null) {
+        state.x = state._topLeftX + (state.breite || 0) / 2;
+    }
+    if (["Rechteck", "Ellipse", "Dreieck"].includes(obj.type) && state._topLeftY != null) {
+        state.y = state._topLeftY + (state.hoehe || state.breite || 0) / 2;
+    }
+    return state;
+}
+
+function normalizeObjectCardValue(key, value) {
+    if (typeof value === "number") return Math.round(value * 100) / 100;
+    if (key !== "farbe" || typeof value !== "string") return value;
+    const colors = {
+        "#800080": "purple", red: "red", blue: "blue", green: "green", orange: "orange",
+        yellow: "yellow", purple: "purple", black: "black", white: "white", gray: "gray",
+        grey: "gray", brown: "brown", turquoise: "turquoise", violet: "violet",
+        "#add8e6": "#add8e6", "#ff9999": "#ff9999", "#90ee90": "#90ee90", "#d2b48c": "#d2b48c"
+    };
+    const lower = value.toLowerCase();
+    return colors[lower] || (typeof colorMap !== "undefined" ? colorMap[lower] : undefined) || lower;
+}
+
+function formatObjectCardValue(key, value) {
+    if (key === "farbe" && typeof value === "string") {
+        const colors = {
+            "#800080": "lila", red: "rot", blue: "blau", green: "grün", orange: "orange",
+            yellow: "gelb", purple: "lila", black: "schwarz", white: "weiß", gray: "grau",
+            grey: "grau", brown: "braun", turquoise: "tuerkis", violet: "violett"
+        };
+        return colors[value.toLowerCase()] || value;
+    }
+    if (typeof value !== "number") return value;
+    const ints = ["x", "y", "xM", "yM", "xA", "yA", "xE", "yE", "breite", "hoehe", "versatz", "radius", "dicke", "z"];
+    return ints.includes(key) ? Math.round(value) : Math.round(value * 100) / 100;
+}
+
 function saveOriginalObjectAttrs(obj) {
     if (!obj) {
         originalObjectAttrs = null;
         return;
     }
-    
-    const visibleProps = [
-        "x", "y", "breite", "hoehe",
-        "versatz",
-        "xM", "yM", "radius",
-        "xA", "yA", "xE", "yE",
-        "farbe", "winkel", "z"
-    ];
-    
-    const attrs = {};
-    for (let key of visibleProps) {
-        const value = getObjectAttrValue(obj, key);
-        if (value !== undefined) {
-            attrs[key] = value;
-        }
-    }
-    originalObjectAttrs = attrs;
+    const source = window.editorObjectReferences && window.editorObjectReferences[obj.name];
+    originalObjectAttrs = { ...(source || obj) };
 }
 
-function updateObjectCard(obj){
+function insertObjectCardLine(obj, attrLabel, displayValue) {
+    const editor = document.getElementById("codeEditor");
+    if (!editor) return;
+    const lines = editor.value.split("\n");
+    const codeAttr = attrLabel === "ebene" ? "ebene" :
+        obj.type === "Kreis" && attrLabel === "xM" ? "x" :
+        obj.type === "Kreis" && attrLabel === "yM" ? "y" : attrLabel;
+    const groupName = typeof getGroupOfObject === "function" ? getGroupOfObject(obj.name) : null;
+    const anchorName = groupName || obj.name;
+    const escapedAnchor = anchorName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const escapedName = obj.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const constructorPattern = new RegExp(`^\\s*${escapedAnchor}\\s*=\\s*new\\s+(\\w+)`);
+    const assignment = `${groupName ? `${groupName}.` : ""}${obj.name}.${codeAttr}`;
+    const escapedAssignment = assignment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const existingPattern = new RegExp(`^\\s*${escapedAssignment}\\s*=`);
+    let value = Number(displayValue);
+    if (!Number.isFinite(value)) value = displayValue;
+    if (codeAttr === "x" && groupName && ["Rechteck", "Ellipse", "Dreieck"].includes(obj.type)) value += (obj.breite || 0) / 2;
+    if (codeAttr === "y" && groupName && ["Rechteck", "Ellipse", "Dreieck"].includes(obj.type)) value += (obj.hoehe || obj.breite || 0) / 2;
 
-    const card = document.getElementById("object-card");
-    if(!card) return;
-
-    let header = `<div class="class-name">${obj.name}: ${obj.type}</div>`;
-    let attrs = `<div class="class-attributes">`;
-
-    const visibleProps = [
-        "x", "y", "breite", "hoehe",
-        "versatz",
-        "xM", "yM", "radius",
-        "xA", "yA", "xE", "yE",
-        "farbe","winkel",
-        "z"
-    ];
-
-    for(let key of visibleProps){
-        let value = getObjectAttrValue(obj, key);
-        
-        // Wenn der Wert undefined ist, überspringen
-        if (value === undefined) continue;
-        
-        // Prüfen, ob sich der Wert geändert hat
-        let isChanged = false;
-        if (originalObjectAttrs && originalObjectAttrs[key] !== undefined) {
-            // Für numerische Werte: Vergleich mit Rundung
-            if (typeof value === "number" && typeof originalObjectAttrs[key] === "number") {
-                const roundedValue = Math.round(value * 100) / 100;
-                const roundedOriginal = Math.round(originalObjectAttrs[key] * 100) / 100;
-                isChanged = roundedValue !== roundedOriginal;
-            } else {
-                // Für Strings und andere Typen: direkter Vergleich
-                isChanged = value !== originalObjectAttrs[key];
+    if (attrLabel === "farbe") {
+        const names = {
+            rot: "rot", "grün": "gruen", gruen: "gruen", blau: "blau", gelb: "gelb",
+            schwarz: "schwarz", "weiß": "weiss", weiss: "weiss", grau: "grau", braun: "braun",
+            orange: "orange", lila: "lila", violett: "violett", tuerkis: "tuerkis", "türkis": "tuerkis",
+            hellblau: "hellblau", hellrot: "hellrot", hellgruen: "hellgruen", hellbraun: "hellbraun"
+        };
+        value = `"${names[String(value).toLowerCase()] || String(value).replace(/\\/g, "\\\\").replace(/\"/g, "\\\"")}"`;
+    } else if (typeof value === "string") {
+        value = `"${value.replace(/\\/g, "\\\\").replace(/\"/g, "\\\"")}"`;
+    }
+    const attrLine = `${assignment} = ${value};`;
+    const constructorIndex = lines.findIndex(line => constructorPattern.test(line));
+    const targetIndex = lines.findIndex(line => existingPattern.test(line));
+    if (targetIndex >= 0) {
+        lines[targetIndex] = attrLine;
+    } else if (constructorIndex < 0) {
+        lines.push(attrLine);
+    } else {
+        const nextConstructor = lines.findIndex((line, index) => index > constructorIndex && /^\s*\w+\s*=\s*new\s+\w+/.test(line));
+        const blockEnd = nextConstructor < 0 ? lines.length : nextConstructor;
+        const order = OBJECT_CARD_ATTRIBUTE_ORDER[obj.type] || [];
+        const keyForOrder = key => obj.type === "Kreis" && key === "x" ? "xM" : obj.type === "Kreis" && key === "y" ? "yM" : key;
+        const rank = order.indexOf(attrLabel === "ebene" ? "z" : attrLabel);
+        let insertAt = constructorIndex + 1;
+        let lastMatching = -1;
+        for (let index = constructorIndex + 1; index < blockEnd; index++) {
+            const propertyPattern = new RegExp(`^\\s*(?:[A-Za-z_]\\w*\\.)?${escapedName}\\.(\\w+)\\s*=`);
+            const propertyMatch = lines[index].match(propertyPattern);
+            if (!propertyMatch) continue;
+            lastMatching = index;
+            const property = propertyMatch[1] === "ebene" ? "z" : propertyMatch[1];
+            const existingRank = order.indexOf(keyForOrder(property));
+            if (rank >= 0 && existingRank >= 0 && existingRank > rank) {
+                insertAt = index;
+                lastMatching = -1;
+                break;
             }
         }
-
-        // Farbnamen übersetzen
-        if (key === "farbe" && typeof value === "string"){
-            const colors = {
-                "#800080": "lila",
-                red: "rot",
-                blue: "blau",
-                green: "grün",
-                orange: "orange",
-                yellow: "gelb",
-                purple: "lila",
-                black: "schwarz",
-                white: "weiß",
-                gray: "grau",
-                grey: "grau"
-            };
-            value = colors[value.toLowerCase()] || value;
-        }
-
-        // Zahlen sauber runden
-        if (typeof value === "number") {
-            const intProps = [
-                "x","y","xM","yM","xA","yA","xE","yE",
-                "breite","hoehe","versatz","radius","dicke","z","winkel","eb"
-            ];
-            
-            if (intProps.includes(key)){
-                value = Math.round(value);
-            } else {
-                value = Math.round(value * 100) / 100;
-            }
-        }
-
-        // ✅ Label anpassen
-        let label = key;
-
-        if(key === "z") label = "ebene";
-
-        // Geänderte Werte fett und blau markieren
-        const changedClass = isChanged ? " object-card-changed" : "";
-        attrs += `<div class="uml-line${changedClass}">${label}: ${value}</div>`;
+        if (lastMatching >= 0) insertAt = lastMatching + 1;
+        lines.splice(insertAt, 0, attrLine);
     }
 
-    attrs += `</div>`;
+    editor.value = lines.join("\n");
+    const position = editor.value.indexOf(attrLine) + attrLine.length;
+    editor.focus();
+    editor.setSelectionRange(position, position);
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    selectedObject = obj;
+    updateObjectCard(obj);
+}
 
+function updateObjectCard(obj) {
+    const card = document.getElementById("object-card");
+    if (!card || !obj) return;
+    objectCardObjectName = obj.name;
+    const hoveredChangedAttribute = card.querySelector(".object-card-changed:hover")?.dataset.attr || null;
+    const header = `<div class="class-name">${escapeObjectCardHtml(obj.name)}: ${escapeObjectCardHtml(obj.type)}</div>`;
+    let attrs = `<div class="class-attributes">`;
+    const editorState = getEditorObjectCardState(obj);
+    const visibleProps = OBJECT_CARD_ATTRIBUTE_ORDER[obj.type] || ["x", "y", "farbe", "winkel", "z"];
+    const changedAttributes = new Set();
+    for (const key of visibleProps) {
+        const rawValue = getObjectAttrValue(obj, key);
+        if (rawValue === undefined) continue;
+        const editorValue = getObjectAttrValue(editorState, key);
+        const changed = editorValue === undefined ||
+            normalizeObjectCardValue(key, rawValue) !== normalizeObjectCardValue(key, editorValue);
+        if (changed) changedAttributes.add(key === "z" ? "ebene" : key);
+        const value = formatObjectCardValue(key, rawValue);
+        const label = key === "z" ? "ebene" : key;
+        const css = changed ? " object-card-changed" : "";
+        const hoverHandlers = changed
+            ? `onmouseenter="showChangeTooltip(event, 'Veränderte Attributwerte müssen noch in den Editor übernommen werden.'); highlightObjectCardLine(this)" onmouseleave="hideChangeTooltip(); unhighlightObjectCardLine(this)"`
+            : `onmouseenter="highlightObjectCardLine(this)" onmouseleave="unhighlightObjectCardLine(this)"`;
+        attrs += `<div class="uml-line object-card-attribute${css}" data-attr="${escapeObjectCardHtml(label)}" data-value="${escapeObjectCardHtml(value)}" title="Attribut in den Editor übernehmen" ${hoverHandlers}>${escapeObjectCardHtml(label)}: ${escapeObjectCardHtml(value)}${changed ? '<span class="changeArrow" aria-hidden="true">◀</span>' : ""}</div>`;
+    }
+    attrs += `</div>`;
     card.innerHTML = header + attrs;
     card.style.display = "block";
+    card.style.position = "relative";
+    card.style.zIndex = "99999";
+    if (!changedAttributes.size || (hoveredChangedAttribute && !changedAttributes.has(hoveredChangedAttribute))) {
+        hideChangeTooltip();
+    }
+    card.onpointerdown = event => {
+        const row = event.target.closest(".object-card-attribute");
+        if (!row || !card.contains(row)) return;
+        event.preventDefault();
+        insertObjectCardLine(obj, row.dataset.attr, row.dataset.value);
+    };
+    card.onpointerout = event => {
+        if (!event.relatedTarget || !card.contains(event.relatedTarget)) hideChangeTooltip();
+    };
 }
-
 //Hilfsfunktion für Rotation
 function isInGroup(obj){
     for(let g in groups){
@@ -1228,6 +1408,13 @@ function runCode(code, dt){
                             ...base
                         };
                     }
+
+                    if (objects[name]) {
+                        window.editorObjectDefaults = window.editorObjectDefaults || {};
+                        if (!window.editorObjectDefaults[name]) {
+                            window.editorObjectDefaults[name] = { ...objects[name] };
+                        }
+                    }
                 }
             }
 
@@ -1460,6 +1647,29 @@ function runCode(code, dt){
             currentLine++;
         }
 
+        window.editorObjectReferences = {};
+        for (const name in objects) {
+            window.editorObjectReferences[name] = { ...objects[name] };
+        }
+        if (rememberedSelectedObjectName) {
+            const restoredObject = objects[rememberedSelectedObjectName];
+            if (restoredObject) {
+                selectedObject = restoredObject;
+                selectedGroup = null;
+                const groupName = getGroupOfObject(restoredObject.name);
+                if (groupName) selectedGroup = groups[groupName];
+                saveOriginalObjectAttrs(restoredObject);
+                updateObjectCard(restoredObject);
+                drawObjects();
+            } else {
+                selectedObject = null;
+                selectedGroup = null;
+                objectCardObjectName = null;
+                const card = document.getElementById("object-card");
+                if (card) card.style.display = "none";
+            }
+            rememberedSelectedObjectName = null;
+        }
         codeAlreadyRun = true;
     }
 
@@ -1824,6 +2034,9 @@ function runCode(code, dt){
 // =========================
 
 function startAnimation(){
+    rememberedSelectedObjectName = objectCardObjectName;
+    objectCardObjectName = null;
+    hideChangeTooltip();
     for(let key in objects){
         objects[key].rotSpeed = 0;
         objects[key].winkel = 0;

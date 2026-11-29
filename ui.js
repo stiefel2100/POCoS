@@ -1704,6 +1704,8 @@ function executeCode(){
         .map(line => line.text)   // ✅ ALLE Zeilen
         .join("\n");
 
+    window.editorObjectReferences = null;
+    window.editorObjectDefaults = {};
     startAnimation();
 }
 
@@ -1847,6 +1849,8 @@ function runSelection(){
 
     currentCode = selectedLines;
 
+    window.editorObjectReferences = null;
+    window.editorObjectDefaults = {};
     startAnimation();
 
     // ✅ Cursor wieder setzen
@@ -2217,7 +2221,7 @@ Zeichen-Editor für Punktnotation (6. Jahrgangsstufe BY)
                © Thomas Helfer, 2026
                
 Nur für Unterrichtszwecke. Weitergabe erlaubt.
-Version: 1.1.1
+Version: 1.2
 `;
 
 
@@ -2308,9 +2312,11 @@ function highlightObjectFromCursor() {
         selectedObject = null;
         selectedGroup = null;
         originalObjectAttrs = null;
+        objectCardObjectName = null;
 
         const card = document.getElementById("object-card");
         if (card) card.style.display = "none";
+        hideChangeTooltip();
 
         drawObjects();
         return;
@@ -2331,6 +2337,7 @@ function highlightObjectFromCursor() {
     else if (groups[name]) {
 
         const g = groups[name];
+        objectCardObjectName = null;
 
         const card = document.getElementById("object-card");
         if (!card) return;
