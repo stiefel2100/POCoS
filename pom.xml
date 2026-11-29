@@ -13,7 +13,7 @@
 
     <groupId>com.example</groupId>
     <artifactId>pocos</artifactId>
-    <version>1.2</version>
+    <version>1.2.1</version>
     <name>Pocos</name>
     <description>POCoS Zeichen- und Lernanwendung</description>
 
