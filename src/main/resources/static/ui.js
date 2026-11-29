@@ -1043,10 +1043,16 @@ function checkErrors(){
         // Nach einem Objektnamen darf nur ein Konstruktor (=) oder Punktnotation (.) folgen.
         // Globale Spezialmethoden wie warte() wurden oben bereits behandelt.
         const objectPrefix = line.match(/^([A-Za-z_]\w*)/);
-        if (objectPrefix && declared.has(objectPrefix[1]) &&
-            !new RegExp(`^${objectPrefix[1]}\\s*(?:=|\\.)`).test(line)) {
-            lineErrors[i] = "Nach einem Objektnamen muss '=' (Konstruktor) oder '.' folgen";
-            continue;
+        if (objectPrefix && declared.has(objectPrefix[1])) {
+            const objectSuffix = line.slice(objectPrefix[0].length).trimStart();
+            if (objectSuffix.startsWith("=") && !/^=\s*new\s+[A-Za-z_]\w*\s*\(/.test(objectSuffix)) {
+                lineErrors[i] = "Nach '=' muss ein Konstruktor mit 'new' folgen";
+                continue;
+            }
+            if (!objectSuffix.startsWith("=") && !objectSuffix.startsWith(".")) {
+                lineErrors[i] = "Nach einem Objektnamen muss '=' (Konstruktor) oder '.' folgen";
+                continue;
+            }
         }
 // ❌ Attribut ohne Objekt
         if (/^[a-zA-Z_]\w*\s*=/.test(line) && !line.includes(".")) {
