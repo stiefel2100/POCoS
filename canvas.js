@@ -889,6 +889,7 @@ function getObjectCardEditorLines() {
 function parseObjectCardLiteral(value) {
     const text = value.trim().replace(/;\s*$/, "").trim();
     if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(text)) return Number(text);
+    if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text)) return text;
     if ((text.startsWith("\"") && text.endsWith("\"")) ||
         (text.startsWith("'") && text.endsWith("'"))) {
         return text.slice(1, -1).replace(/\\([\\'\"])/g, "$1");
@@ -1536,6 +1537,8 @@ function runCode(code, dt){
 
                     if(value.startsWith('"') || value.startsWith("'")){
                         value = value.substring(1, value.length - 1).trim();
+                    } else if (prop === "farbe") {
+                        value = value.trim();
                     } else {
                         value = parseFloat(value);
                     }
@@ -1877,17 +1880,22 @@ function runCode(code, dt){
     for (let gName in groups){
 
         const g = groups[gName];
+        const moveX = (g.vx || 0) * dt;
+        const moveY = (g.vy_move || 0) * dt;
 
         for (let name of g.members){
 
             const o = objects[name];
             if(!o) continue;
 
-            o.x += (g.vx || 0) * dt;
-            o.y += (g.vy_move || 0) * dt;
+            o.x += moveX;
+            o.y += moveY;
 
 
         }
+
+        if (g.pivotX !== undefined) g.pivotX += moveX;
+        if (g.pivotY !== undefined) g.pivotY += moveY;
     }
 
     // =========================

@@ -283,10 +283,10 @@ const knownProps = [
 // ✅ Klassen-spezifische Attribute
 const classAttributes = {
     "Rechteck": ["x", "y", "breite", "hoehe", "farbe", "visible", "z", "ebene", "winkel", "pivotX", "pivotY"],
-    "Kreis": ["x", "xM", "y", "yM", "radius", "farbe", "visible", "z", "ebene", "winkel", "pivotX", "pivotY"],
+    "Kreis": ["xM", "yM", "radius", "farbe", "visible", "z", "ebene", "winkel", "pivotX", "pivotY"],
     "Ellipse": ["x", "y", "breite", "hoehe", "farbe", "visible", "z", "ebene", "winkel", "pivotX", "pivotY"],
     "Dreieck": ["x", "y", "breite", "hoehe", "versatz", "farbe", "visible", "z", "ebene", "winkel", "pivotX", "pivotY"],
-    "Linie": ["x", "y", "xA", "yA", "xE", "yE", "laenge", "winkel", "farbe", "dicke", "visible", "z", "ebene", "pivotX", "pivotY"],
+    "Linie": ["xA", "yA", "xE", "yE", "winkel", "farbe", "dicke", "visible", "z", "ebene", "pivotX", "pivotY"],
     "Gruppe": ["vx", "vy_move", "gravity"]
 };
 
@@ -469,7 +469,7 @@ const tooltips = {
 
     hoehe: "Höhe des Objekts. Negative Höhen führen dazu, dass die Spitze nach unte zeigt.\n\nEinheit: Pixel\n\nBeispiel:\nhoehe = 60;",
 
-    farbe: "Farbe des Objekts.\n\nMögliche Werte: \"rot\", \"blau\", …\n\nBeispiel:\nfarbe = \"rot\";",
+    farbe: "Farbe des Objekts.\n\nMögliche Werte: \"rot\", \"blau\", … oder RGB-Hexwerte ohne Anführungszeichen, z.B. #125566.\n\nBeispiel:\nfarbe = \"rot\";\nfarbe = #125566;",
 
     versatz: "Seitlicher Versatz der Dreiecksspitze parallel zur Grundlinie.\n\nPositive Werte: nach rechts.\nNegative Werte: nach links.\n\nEinheit: Pixel\n\nBeispiel:\nversatz = 20;",
 
@@ -911,6 +911,7 @@ function cleanupCollapsedBlocks() {
 function checkErrors(){
     lineErrors = {};
     const declared = collectDeclaredObjects();
+    const declaredInOrder = new Set();
     const methodParameterCounts = {
         drehen: [1], DrehpunktSetzen: [2], wandern: [2], WandernBeenden: [0],
         rotieren: [1], RotationBeenden: [0], fallen: [0, 1], FallBeenden: [0],
@@ -955,6 +956,12 @@ function checkErrors(){
 
 
         if(line === "" || line.startsWith("//")) continue;
+        const lineWithoutStrings = line.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+        const codeWithoutComments = lineWithoutStrings.replace(/\/\/.*$/, "");
+        if (/[äöüÄÖÜß]/.test(codeWithoutComments)) {
+            lineErrors[i] = "Umlaute sind in Objekt-, Attribut- und Methodennamen nicht erlaubt. Verwende ae, oe, ue oder ss.";
+            continue;
+        }
         // Aufrufe in dieser Sprache stehen direkt an der öffnenden Klammer.
         if (/\w\s+\(/.test(line)) {
             lineErrors[i] = "Leerzeichen vor '(' entfernen";
@@ -968,6 +975,11 @@ function checkErrors(){
 // ❌ Objektname fehlt
         if (/^\s*=\s*new\s+/.test(line)) {
             lineErrors[i] = "Objektname fehlt (z.B. r1 = new Rechteck())";
+            continue;
+        }
+        const constructorAssignment = line.match(/^(.+?)\s*=\s*new\b/);
+        if (constructorAssignment && !/^[A-Za-z_]\w*$/.test(constructorAssignment[1].trim())) {
+            lineErrors[i] = "Objektname darf nur Buchstaben, Zahlen und Unterstriche enthalten und nicht mit einer Zahl beginnen";
             continue;
         }
 // ❌ doppelte =
@@ -991,6 +1003,10 @@ function checkErrors(){
         // ❌ Leerzeichen vor oder nach Punkt in Punktnotation
         if (/[A-Za-z0-9_]\s+\.\s*[A-Za-z0-9_]|[A-Za-z0-9_]\s*\.\s+[A-Za-z0-9_]/.test(line)) {
             lineErrors[i] = "Leerzeichen vor oder nach '.' entfernen";
+            continue;
+        }
+        if (/\)\s+;/.test(line)) {
+            lineErrors[i] = "Leerzeichen zwischen ')' und ';' entfernen";
             continue;
         }
 
@@ -1080,15 +1096,28 @@ function checkErrors(){
                 continue;
             }
 
-            const ctorFull = line.match(/^\s*([A-Za-z_]\w*)\s*=\s*new\s+([A-Za-z_]\w*)\s*\([^)]*\)\s*;$/);
+            const ctorFull = line.match(/^\s*([A-Za-z_]\w*)\s*=\s*new\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*;$/);
             if (!ctorFull) {
                 lineErrors[i] = "Konstruktor benötigt Klammern, z.B. r1 = new Rechteck();";
+                continue;
+            }
+            if (!classAttributes[typeName]) {
+                lineErrors[i] = `Konstruktor '${typeName}' existiert nicht`;
+                continue;
+            }
+            if (typeName !== "Gruppe" && parameterCount(ctorFull[3]) !== 0) {
+                lineErrors[i] = `Konstruktor '${typeName}' erwartet keine Parameter`;
+                continue;
+            }
+            if (declaredInOrder.has(varName)) {
+                lineErrors[i] = `Objektname '${varName}' wurde bereits verwendet`;
                 continue;
             }
             if (typeName[0] !== typeName[0].toUpperCase()) {
                 lineErrors[i] = "Konstruktorname muss mit einem Großbuchstaben beginnen";
                 continue;
             }
+            declaredInOrder.add(varName);
         }
 
         // ❌ Gruppenmitglieder prüfen
@@ -1124,6 +1153,15 @@ function checkErrors(){
         if (/^["'][^"']*["'];$/.test(line)) {
             lineErrors[i] = "Ausdruck ohne Wirkung – Objekt oder Attribut fehlt";
             continue;
+        }
+
+        const bareMemberCall = line.match(/^([A-Za-z_]\w*(?:\.[A-Za-z_]\w*){0,2})\s*;$/);
+        if (bareMemberCall) {
+            const methodName = bareMemberCall[1].split(".").at(-1);
+            if (allMethods.includes(methodName)) {
+                lineErrors[i] = `Methode '${methodName}' muss mit Klammern aufgerufen werden, z.B. ${methodName}()`;
+                continue;
+            }
         }
 
 
@@ -1318,16 +1356,18 @@ function checkErrors(){
             if (attrName === "farbe") {
 
                 const m = value.match(/^["']([^"']+)["']$/);
+                const isHexColor = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value) ||
+                    (m && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(m[1]));
 
-                if (!m) {
-                    lineErrors[i] = "Farbe muss ein String sein";
+                if (!m && !isHexColor) {
+                    lineErrors[i] = "Farbe als Name in Anführungszeichen oder als RGB-Hexwert wie #125566 angeben";
                     continue;
                 }
 
-                const val = m[1].toLowerCase();
+                const val = (m ? m[1] : value).toLowerCase();
 
-                if (!colorMap[val] && !val.startsWith("#")) {
-                    lineErrors[i] = `Farbe '${val}' unbekannt`;
+                if (!colorMap[val] && !isHexColor) {
+                    lineErrors[i] = `Farbwert '${val}' unbekannt. Verwende einen bekannten Farbnamen oder RGB-Hexwert wie #125566.`;
                     continue;
                 }
             }
@@ -2151,6 +2191,8 @@ Die Bedeutung aller Attribute und Methoden findest du in den Klassenkarten (gehe
 =====================================
 Beispiel:
 r1.farbe = "rot";
+RGB-Hexwerte kannst du auch ohne Anführungszeichen angeben:
+r1.farbe = #125566;
 
 Farben kannst du auch unten anklicken.
 → Wird automatisch eingefügt
@@ -2235,7 +2277,7 @@ Zeichen-Editor für Punktnotation (6. Jahrgangsstufe BY)
                © Thomas Helfer, 2026
                
 Nur für Unterrichtszwecke. Weitergabe erlaubt.
-Version: 1.2
+Version: 1.2.2
 `;
 
 
