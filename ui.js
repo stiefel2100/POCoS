@@ -2301,7 +2301,7 @@ Zeichen-Editor für Punktnotation (6. Jahrgangsstufe BY)
                © Thomas Helfer, 2026
                
 Nur für Unterrichtszwecke. Weitergabe erlaubt.
-Version: 1.2.2
+Version: 1.2.3
 `;
 
 

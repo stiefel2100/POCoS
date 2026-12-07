@@ -60,13 +60,7 @@ const methods = {
 
             const g = groups[obj.name];
 
-            for (let name of g.members) {
-                const o = objects[name];
-                if (!o) continue;
-
-                o.x += dx;
-                o.y += dy;
-            }
+            translateGroup(g, dx, dy);
 
             return;
         }
@@ -1135,6 +1129,19 @@ function getRotationCenter(o){
     return { x: o.x, y: o.y };
 }
 
+function translateGroup(group, dx, dy) {
+    for (const name of group.members) {
+        const member = objects[name];
+        if (!member) continue;
+
+        member.x += dx;
+        member.y += dy;
+    }
+
+    if (group.pivotX !== undefined) group.pivotX += dx;
+    if (group.pivotY !== undefined) group.pivotY += dy;
+}
+
 // =========================
 // Interpreter
 // =========================
@@ -1715,12 +1722,7 @@ function runCode(code, dt){
         g.vy += g.gravity * dt;
 
 // ✅ Bewegung SOFORT anwenden (wichtig!)
-        for (let name of g.members){
-            const o = objects[name];
-            if(!o) continue;
-
-            o.y += g.vy * dt;
-        }
+        translateGroup(g, 0, g.vy * dt);
 
         // Boden
         if(g.ground !== undefined){
@@ -1770,12 +1772,7 @@ function runCode(code, dt){
                 }
 
                 // ✅ ALLE Objekte gleich verschieben
-                for (let name of g.members){
-                    const o = objects[name];
-                    if(!o) continue;
-
-                    o.y -= maxOverlap;
-                }
+                translateGroup(g, 0, -maxOverlap);
 
 // ✅  Bounce / Stop
                 if(!g.initialJump){
@@ -1883,19 +1880,7 @@ function runCode(code, dt){
         const moveX = (g.vx || 0) * dt;
         const moveY = (g.vy_move || 0) * dt;
 
-        for (let name of g.members){
-
-            const o = objects[name];
-            if(!o) continue;
-
-            o.x += moveX;
-            o.y += moveY;
-
-
-        }
-
-        if (g.pivotX !== undefined) g.pivotX += moveX;
-        if (g.pivotY !== undefined) g.pivotY += moveY;
+        translateGroup(g, moveX, moveY);
     }
 
     // =========================
