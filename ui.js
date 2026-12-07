@@ -1125,21 +1125,45 @@ function checkErrors(){
 
         if (groupCheck) {
 
-            const members = groupCheck[2]
-                .split(",")
+            const rawMembers = groupCheck[2].split(",");
+            if (groupCheck[2].trim() !== "" && rawMembers.some(member => member.trim() === "")) {
+                lineErrors[i] = "Gruppenmitglied fehlt (Objektname nach jedem Komma erforderlich)";
+                continue;
+            }
+
+            const members = rawMembers
                 .map(x => x.trim())
                 .filter(x => x.length > 0);
 
+            const supportedMemberTypes = ["Rechteck", "Kreis", "Ellipse", "Dreieck", "Linie"];
+            const seenMembers = new Set();
+
             for (let m of members) {
 
-                if (!declared.has(m)) {
+                if (seenMembers.has(m)) {
+                    lineErrors[i] = `Objekt '${m}' ist mehrfach als Gruppenmitglied angegeben`;
+                    break;
+                }
+                seenMembers.add(m);
+
+                const memberType = getObjectType(m, i);
+                if (memberType === "Gruppe") {
+                    lineErrors[i] = `Gruppenmitglied '${m}' ist eine Gruppe. Gruppen können nur Objekte enthalten`;
+                    break;
+                }
+                if (memberType && !supportedMemberTypes.includes(memberType)) {
+                    lineErrors[i] = `Ungültiges Gruppenmitglied '${m}': Der Typ '${memberType}' kann nicht gruppiert werden`;
+                    break;
+                }
+
+                if (!memberType) {
 
                     const suggestion = getSuggestion(m, Array.from(declared));
 
                     if (suggestion) {
-                        lineErrors[i] = `Objekt '${m}' existiert nicht. Meintest du '${suggestion}'?`;
+                        lineErrors[i] = `Gruppenmitglied '${m}' existiert nicht oder wurde noch nicht erstellt. Meintest du '${suggestion}'?`;
                     } else {
-                        lineErrors[i] = `Objekt '${m}' existiert nicht`;
+                        lineErrors[i] = `Gruppenmitglied '${m}' existiert nicht oder wurde noch nicht erstellt`;
                     }
 
                     break;
