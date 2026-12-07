@@ -60,13 +60,7 @@ const methods = {
 
             const g = groups[obj.name];
 
-            for (let name of g.members) {
-                const o = objects[name];
-                if (!o) continue;
-
-                o.x += dx;
-                o.y += dy;
-            }
+            translateGroup(g, dx, dy);
 
             return;
         }
@@ -1318,6 +1312,19 @@ function getRotationCenter(o){
     return { x: o.x, y: o.y };
 }
 
+function translateGroup(group, dx, dy) {
+    for (const name of group.members) {
+        const member = objects[name];
+        if (!member) continue;
+
+        member.x += dx;
+        member.y += dy;
+    }
+
+    if (group.pivotX !== undefined) group.pivotX += dx;
+    if (group.pivotY !== undefined) group.pivotY += dy;
+}
+
 function runCode(code, dt){
 
     for (let k in objects){
@@ -1798,12 +1805,7 @@ function runCode(code, dt){
 
         g.vy += g.gravity * dt;
 
-        for (let name of g.members){
-            const o = objects[name];
-            if(!o) continue;
-
-            o.y += g.vy * dt;
-        }
+        translateGroup(g, 0, g.vy * dt);
 
         if(g.ground !== undefined){
 
@@ -1850,12 +1852,7 @@ function runCode(code, dt){
                     }
                 }
 
-                for (let name of g.members){
-                    const o = objects[name];
-                    if(!o) continue;
-
-                    o.y -= maxOverlap;
-                }
+                translateGroup(g, 0, -maxOverlap);
 
                 if(!g.initialJump){
 
@@ -1932,15 +1929,7 @@ function runCode(code, dt){
 
         const g = groups[gName];
 
-        for (let name of g.members){
-
-            const o = objects[name];
-            if(!o) continue;
-
-            o.x += (g.vx || 0) * dt;
-            o.y += (g.vy_move || 0) * dt;
-
-        }
+        translateGroup(g, (g.vx || 0) * dt, (g.vy_move || 0) * dt);
     }
 
     for(let gName in groups){

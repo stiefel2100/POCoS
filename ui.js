@@ -2213,7 +2213,7 @@ __________________________________________________
 Zeichen-Editor für Punktnotation (6. Jahrgangsstufe BY)
 
                © Thomas Helfer, 2026
-               Version: 1.1
+               Version: 1.2.3
 
 Nur für Unterrichtszwecke. Weitergabe erlaubt.
 `;
